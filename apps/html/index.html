@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SupaCut</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #0f0e0d;
+      --bg-card:     #1a1917;
+      --border:      #2a2825;
+      --accent:      #e8702a;
+      --accent-light:#f59e0b;
+      --text:        #f0ede8;
+      --text-sec:    #9a948c;
+      --text-muted:  #5a5550;
+      --success:     #10b981;
+      --error:       #ef4444;
+      --radius:      10px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    header h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.3px; }
+    header span { font-size: 12px; color: var(--text-sec); }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 24px;
+      gap: 24px;
+      max-width: 760px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* ── Cards ───────────────────────────────────────────────────────────── */
+    .card {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-sec);
+      margin-bottom: 16px;
+    }
+
+    /* ── Drop zone ───────────────────────────────────────────────────────── */
+    #drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(232,112,42,0.04);
+    }
+    #drop-zone .icon { font-size: 32px; margin-bottom: 12px; }
+    #drop-zone .label { color: var(--text-sec); font-size: 13px; }
+    #drop-zone .label strong { color: var(--accent); }
+    #drop-zone.has-file { border-style: solid; border-color: var(--accent); }
+    #file-name {
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* ── Inputs ──────────────────────────────────────────────────────────── */
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12px; color: var(--text-sec); }
+    .field input, .field textarea {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 14px;
+      padding: 10px 12px;
+      outline: none;
+      width: 100%;
+      transition: border-color 0.15s;
+      font-family: inherit;
+      resize: vertical;
+    }
+    .field input:focus, .field textarea:focus { border-color: var(--accent); }
+    .field textarea { min-height: 80px; }
+
+    .row { display: flex; gap: 16px; }
+    .row .field { flex: 1; }
+
+    /* ── Buttons ─────────────────────────────────────────────────────────── */
+    button {
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-family: inherit;
+      font-weight: 600;
+      padding: 10px 20px;
+      transition: opacity 0.15s;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-light));
+      color: #fff;
+      width: 100%;
+      padding: 12px;
+      font-size: 15px;
+    }
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-sec);
+      font-size: 13px;
+    }
+    .btn-ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Progress ────────────────────────────────────────────────────────── */
+    #progress-section { display: none; width: 100%; }
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-sec);
+      margin-bottom: 8px;
+    }
+    .progress-track {
+      height: 4px;
+      background: var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-light));
+      box-shadow: 0 0 8px rgba(232,112,42,0.4);
+      transition: width 0.2s;
+      width: 5%;
+    }
+    .status-text {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--text-sec);
+      text-align: center;
+    }
+
+    /* ── Results ─────────────────────────────────────────────────────────── */
+    #results-section { display: none; width: 100%; }
+
+    .result-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .result-meta .stat { font-size: 12px; color: var(--text-sec); }
+    .result-meta .stat strong { color: var(--text); }
+
+    .editorial-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      background: rgba(232,112,42,0.12);
+      border: 1px solid rgba(232,112,42,0.3);
+      font-size: 12px;
+      color: var(--accent-light);
+      max-width: 100%;
+    }
+
+    .pushback {
+      background: rgba(245,158,11,0.08);
+      border: 1px solid rgba(245,158,11,0.25);
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: var(--accent-light);
+      margin-bottom: 16px;
+    }
+
+    /* ── Clip list ───────────────────────────────────────────────────────── */
+    #clip-list { display: flex; flex-direction: column; gap: 8px; }
+
+    .clip-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      transition: opacity 0.15s;
+    }
+    .clip-card.deselected { opacity: 0.35; }
+
+    .clip-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .clip-body { flex: 1; min-width: 0; }
+    .clip-text {
+      font-size: 13px;
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 4px;
+    }
+    .clip-times { font-size: 11px; font-family: monospace; margin-bottom: 2px; }
+    .clip-reason { font-size: 11px; color: var(--text-muted); }
+
+    .clip-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .clip-actions button {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text-sec);
+      font-size: 11px;
+      padding: 4px 8px;
+      font-weight: 500;
+    }
+    .clip-actions button:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* ── Export bar ──────────────────────────────────────────────────────── */
+    .export-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+    .export-bar .sel-count { font-size: 12px; color: var(--text-sec); flex: 1; }
+    .btn-export {
+      background: linear-gradient(135deg, var(--accent), var(--accent-light));
+      color: #fff;
+      padding: 10px 20px;
+    }
+
+    /* ── Toast ───────────────────────────────────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 20px;
+      font-size: 13px;
+      transition: transform 0.25s;
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 100;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+    #toast.ok   { border-color: var(--success); color: var(--success); }
+    #toast.err  { border-color: var(--error);   color: var(--error);   }
+
+    /* ── Clip colours ────────────────────────────────────────────────────── */
+    .c0 { background: rgba(232,112,42,0.15);  color: #e8702a; }
+    .c1 { background: rgba(59,130,246,0.15);  color: #3b82f6; }
+    .c2 { background: rgba(16,185,129,0.15);  color: #10b981; }
+    .c3 { background: rgba(245,158,11,0.15);  color: #f59e0b; }
+    .c4 { background: rgba(239,68,68,0.15);   color: #ef4444; }
+    .c5 { background: rgba(139,92,246,0.15);  color: #8b5cf6; }
+    .c6 { background: rgba(6,182,212,0.15);   color: #06b6d4; }
+    .c7 { background: rgba(236,72,153,0.15);  color: #ec4899; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>SupaCut</h1>
+  <span>AI rough cut editor — video stays on your machine</span>
+</header>
+
+<main>
+
+  <!-- ── Step 1: Drop video ──────────────────────────────────────────────── -->
+  <div class="card">
+    <div class="card-title">1 — Drop your video</div>
+    <div id="drop-zone">
+      <div class="icon">🎬</div>
+      <div class="label">Drag a video here or <strong>click to browse</strong></div>
+      <div id="file-name"></div>
+    </div>
+  </div>
+
+  <!-- ── Step 2: Edit brief ─────────────────────────────────────────────── -->
+  <div class="card">
+    <div class="card-title">2 — Describe your edit <span style="color:var(--text-muted);font-weight:400;text-transform:none">(optional)</span></div>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="field">
+        <label>What should the cut focus on?</label>
+        <textarea id="user-intent" placeholder="e.g. Keep the main arguments, drop the Q&amp;A filler. Tone should be punchy and confident."></textarea>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>Target duration (seconds) — optional</label>
+          <input id="target-duration" type="number" min="10" placeholder="e.g. 300" />
+        </div>
+        <div class="field">
+          <label>API base URL</label>
+          <input id="api-base" type="text" value="http://localhost:3000" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Run button ─────────────────────────────────────────────────────── -->
+  <button class="btn-primary" id="run-btn" disabled>Generate cut list</button>
+
+  <!-- ── Progress ───────────────────────────────────────────────────────── -->
+  <div id="progress-section" class="card">
+    <div class="progress-label">
+      <span id="progress-step">Starting…</span>
+      <span id="progress-pct">0%</span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <div class="status-text" id="status-text"></div>
+  </div>
+
+  <!-- ── Results ────────────────────────────────────────────────────────── -->
+  <div id="results-section">
+    <div class="card">
+      <div class="result-meta">
+        <div>
+          <div class="stat">Duration: <strong id="res-duration">—</strong></div>
+          <div class="stat" style="margin-top:4px">Clips: <strong id="res-count">—</strong></div>
+        </div>
+        <div id="editorial-chip" class="editorial-chip" style="display:none">
+          ✦ <span id="editorial-text"></span>
+        </div>
+      </div>
+
+      <div id="pushback-box" class="pushback" style="display:none"></div>
+
+      <div id="clip-list"></div>
+
+      <div class="export-bar">
+        <div class="sel-count" id="sel-count"></div>
+        <button class="btn-ghost" id="reset-btn">Start over</button>
+        <button class="btn-export" id="export-btn">Export FCPXML for DaVinci</button>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<div id="toast"></div>
+
+<!-- ── ffmpeg.wasm ─────────────────────────────────────────────────────────── -->
+<script type="module">
+  import { FFmpeg } from './ffmpeg/index.js';
+  import { toBlobURL } from './ffmpeg-util/index.js';
+
+  const SC = window.SupaCut = {};
+  const ffmpeg = new FFmpeg();
+
+  SC._progressCallbacks = [];
+  ffmpeg.on('progress', (e) => { for (const cb of SC._progressCallbacks) cb(e); });
+
+  SC._lastLog = [];
+  ffmpeg.on('log', ({ message }) => {
+    SC._lastLog.push(message);
+    if (SC._lastLog.length > 120) SC._lastLog.shift();
+  });
+
+  try {
+    const coreURL = await toBlobURL('./ffmpeg/ffmpeg-core.js', 'text/javascript');
+    const wasmURL = await toBlobURL('./ffmpeg/ffmpeg-core.wasm', 'application/wasm');
+    await ffmpeg.load({ coreURL, wasmURL });
+    SC.ready = true;
+  } catch (e) {
+    SC.ready = false;
+    SC.error = String(e);
+    console.error('[ffmpeg] load failed:', e);
+  }
+
+  SC.exec = async (args) => {
+    SC._lastLog = [];
+    const code = await ffmpeg.exec(args);
+    if (code !== 0) throw new Error(`ffmpeg exited ${code}\n${SC._lastLog.join('\n')}`);
+  };
+
+  SC.extractAudio = async (file, onProgress) => {
+    const ext  = (file.name.match(/\.[^.]+$/) || ['.mp4'])[0].toLowerCase();
+    const name = 'sc_input' + ext;
+    try { await ffmpeg.deleteFile(name); }       catch (_) {}
+    try { await ffmpeg.deleteFile('output.wav'); } catch (_) {}
+
+    const buf = await file.arrayBuffer();
+    await ffmpeg.writeFile(name, new Uint8Array(buf));
+
+    const cb = (e) => onProgress && onProgress(e.progress);
+    SC._progressCallbacks.push(cb);
+    try {
+      await SC.exec([
+        '-i', name, '-vn', '-ac', '1', '-ar', '16000',
+        '-sample_fmt', 's16', '-f', 'wav', '-y', 'output.wav',
+      ]);
+      return await ffmpeg.readFile('output.wav'); // Uint8Array
+    } finally {
+      SC._progressCallbacks.splice(SC._progressCallbacks.indexOf(cb), 1);
+      try { await ffmpeg.deleteFile(name); }       catch (_) {}
+      try { await ffmpeg.deleteFile('output.wav'); } catch (_) {}
+    }
+  };
+
+  SC.renderVideo = async (file, clips, onProgress) => {
+    const ext        = (file.name.match(/\.[^.]+$/) || ['.mp4'])[0].toLowerCase();
+    const inputName  = 'render_input' + ext;
+    const outputName = 'render_output.mp4';
+    for (const n of [inputName, 'render_concat.txt', outputName]) {
+      try { await ffmpeg.deleteFile(n); } catch (_) {}
+    }
+    const buf = await file.arrayBuffer();
+    await ffmpeg.writeFile(inputName, new Uint8Array(buf));
+
+    let txt = '';
+    for (const c of clips) {
+      txt += `file '${inputName}'\ninpoint ${c.src_in}\noutpoint ${c.src_out}\n`;
+    }
+    await ffmpeg.writeFile('render_concat.txt', new TextEncoder().encode(txt));
+
+    const cb = (e) => onProgress && onProgress(e.progress);
+    SC._progressCallbacks.push(cb);
+    try {
+      await SC.exec([
+        '-f', 'concat', '-safe', '0', '-i', 'render_concat.txt',
+        '-c', 'copy', '-avoid_negative_ts', 'make_zero',
+        '-movflags', '+faststart', '-y', outputName,
+      ]);
+      return await ffmpeg.readFile(outputName);
+    } finally {
+      SC._progressCallbacks.splice(SC._progressCallbacks.indexOf(cb), 1);
+      for (const n of [inputName, 'render_concat.txt', outputName]) {
+        try { await ffmpeg.deleteFile(n); } catch (_) {}
+      }
+    }
+  };
+
+  window.dispatchEvent(new Event('ffmpeg-ready'));
+</script>
+
+<!-- ── App logic ───────────────────────────────────────────────────────────── -->
+<script>
+  const CLIP_COLORS = ['c0','c1','c2','c3','c4','c5','c6','c7'];
+
+  // ── State ──────────────────────────────────────────────────────────────────
+  let pickedFile    = null;
+  let transcript    = null;
+  let cutResult     = null;
+  let selectedClips = new Set();
+  let ffmpegReady   = false;
+
+  // ── Element refs ───────────────────────────────────────────────────────────
+  const dropZone     = document.getElementById('drop-zone');
+  const fileNameEl   = document.getElementById('file-name');
+  const runBtn       = document.getElementById('run-btn');
+  const progressSec  = document.getElementById('progress-section');
+  const progressStep = document.getElementById('progress-step');
+  const progressPct  = document.getElementById('progress-pct');
+  const progressFill = document.getElementById('progress-fill');
+  const statusText   = document.getElementById('status-text');
+  const resultsSec   = document.getElementById('results-section');
+  const clipListEl   = document.getElementById('clip-list');
+  const selCountEl   = document.getElementById('sel-count');
+  const exportBtn    = document.getElementById('export-btn');
+  const resetBtn     = document.getElementById('reset-btn');
+  const toast        = document.getElementById('toast');
+
+  // ── ffmpeg ready ───────────────────────────────────────────────────────────
+  window.addEventListener('ffmpeg-ready', () => {
+    ffmpegReady = true;
+    updateRunBtn();
+  });
+
+  // ── File pick ──────────────────────────────────────────────────────────────
+  dropZone.addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'video/*';
+    input.onchange = (e) => setFile(e.target.files[0]);
+    input.click();
+  });
+
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('video/')) setFile(f);
+    else showToast('Please drop a video file', 'err');
+  });
+
+  function setFile(f) {
+    pickedFile = f;
+    fileNameEl.textContent = f.name;
+    dropZone.classList.add('has-file');
+    updateRunBtn();
+  }
+
+  function updateRunBtn() {
+    runBtn.disabled = !(pickedFile && ffmpegReady);
+  }
+
+  // ── Progress helpers ───────────────────────────────────────────────────────
+  function setProgress(step, pct, sub = '') {
+    progressStep.textContent = step;
+    progressPct.textContent  = Math.round(pct * 100) + '%';
+    progressFill.style.width = Math.max(5, pct * 100) + '%';
+    statusText.textContent   = sub;
+  }
+
+  function showProgress()  { progressSec.style.display  = 'block'; }
+  function hideProgress()  { progressSec.style.display  = 'none'; }
+  function showResults()   { resultsSec.style.display   = 'block'; }
+  function hideResults()   { resultsSec.style.display   = 'none'; }
+
+  // ── Run pipeline ───────────────────────────────────────────────────────────
+  runBtn.addEventListener('click', async () => {
+    if (!pickedFile || !ffmpegReady) return;
+
+    const apiBase      = document.getElementById('api-base').value.replace(/\/$/, '');
+    const userIntent   = document.getElementById('user-intent').value.trim();
+    const targetRaw    = document.getElementById('target-duration').value;
+    const targetSecs   = targetRaw ? parseFloat(targetRaw) : null;
+
+    runBtn.disabled = true;
+    hideResults();
+    showProgress();
+
+    try {
+      // Stage 1: extract audio
+      setProgress('Extracting audio…', 0.05);
+      const wavBytes = await window.SupaCut.extractAudio(pickedFile, (p) => {
+        setProgress('Extracting audio…', p * 0.45, `${Math.round(p * 100)}%`);
+      });
+
+      // Stage 2: transcribe
+      setProgress('Transcribing…', 0.5, 'Sending audio to Whisper…');
+      const formData = new FormData();
+      formData.append('file', new Blob([wavBytes], { type: 'audio/wav' }), pickedFile.name.replace(/\.[^.]+$/, '.wav'));
+      formData.append('frameRate', '25');
+
+      const transcribeRes = await fetch(`${apiBase}/api/transcribe`, {
+        method: 'POST', body: formData,
+      });
+      if (!transcribeRes.ok) {
+        const err = await transcribeRes.json().catch(() => ({}));
+        throw new Error(err.error || `Transcribe failed (${transcribeRes.status})`);
+      }
+      transcript = await transcribeRes.json();
+
+      // Stage 3: generate cut list
+      setProgress('Generating cut list…', 0.75, 'AI is reviewing your transcript…');
+      const cutBody = { transcript };
+      if (userIntent)   cutBody.userIntent            = userIntent;
+      if (targetSecs)   cutBody.targetDurationSeconds = targetSecs;
+
+      const cutRes = await fetch(`${apiBase}/api/cut`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cutBody),
+      });
+      if (!cutRes.ok) {
+        const err = await cutRes.json().catch(() => ({}));
+        throw new Error(err.error || `Cut list failed (${cutRes.status})`);
+      }
+      cutResult = await cutRes.json();
+
+      setProgress('Done', 1, '');
+      renderResults(cutResult);
+
+    } catch (e) {
+      hideProgress();
+      showToast(e.message || 'Something went wrong', 'err');
+      console.error(e);
+    } finally {
+      runBtn.disabled = false;
+    }
+  });
+
+  // ── Render results ─────────────────────────────────────────────────────────
+  function renderResults(result) {
+    hideProgress();
+    showResults();
+
+    const clips = result.cut_list ?? [];
+    selectedClips = new Set(clips.map((_, i) => i));
+
+    // Meta
+    const dur = result.actual_duration_seconds;
+    document.getElementById('res-duration').textContent = dur ? fmtSecs(dur) : '—';
+    document.getElementById('res-count').textContent    = clips.length;
+
+    // Editorial chip
+    const chipEl = document.getElementById('editorial-chip');
+    if (result.editorialInstruction) {
+      document.getElementById('editorial-text').textContent = result.editorialInstruction;
+      chipEl.style.display = 'inline-flex';
+    } else {
+      chipEl.style.display = 'none';
+    }
+
+    // Pushback
+    const pbEl = document.getElementById('pushback-box');
+    if (result.pushback) {
+      pbEl.textContent    = '⚠ ' + result.pushback;
+      pbEl.style.display  = 'block';
+    } else {
+      pbEl.style.display  = 'none';
+    }
+
+    // Clip list
+    clipListEl.innerHTML = '';
+    clips.forEach((c, i) => {
+      const col   = CLIP_COLORS[i % CLIP_COLORS.length];
+      const dur   = (c.src_out - c.src_in).toFixed(1);
+      const card  = document.createElement('div');
+      card.className = 'clip-card';
+      card.dataset.index = i;
+      card.innerHTML = `
+        <div class="clip-badge ${col}">${i + 1}</div>
+        <div class="clip-body">
+          <div class="clip-text">${escHtml(c.transcript_text)}</div>
+          <div class="clip-times" style="color:var(--${col.replace('c','accent')})">${fmtTime(c.src_in)} → ${fmtTime(c.src_out)} · ${dur}s</div>
+          <div class="clip-reason">${escHtml(c.reason)}</div>
+        </div>
+        <div class="clip-actions">
+          <button onclick="toggleClip(${i})">✓</button>
+        </div>`;
+      clipListEl.appendChild(card);
+    });
+
+    updateSelCount();
+  }
+
+  // ── Clip selection ─────────────────────────────────────────────────────────
+  window.toggleClip = (i) => {
+    if (selectedClips.has(i)) selectedClips.delete(i);
+    else selectedClips.add(i);
+    const card = clipListEl.querySelector(`[data-index="${i}"]`);
+    card.classList.toggle('deselected', !selectedClips.has(i));
+    updateSelCount();
+  };
+
+  function updateSelCount() {
+    const clips = cutResult?.cut_list ?? [];
+    const selDur = clips
+      .filter((_, i) => selectedClips.has(i))
+      .reduce((s, c) => s + c.src_out - c.src_in, 0);
+    selCountEl.textContent = `${selectedClips.size} of ${clips.length} clips · ${fmtSecs(selDur)}`;
+    exportBtn.disabled = selectedClips.size === 0;
+  }
+
+  // ── Export FCPXML ──────────────────────────────────────────────────────────
+  exportBtn.addEventListener('click', async () => {
+    const apiBase = document.getElementById('api-base').value.replace(/\/$/, '');
+    const clips   = (cutResult?.cut_list ?? []).filter((_, i) => selectedClips.has(i));
+    if (!clips.length || !transcript) return;
+
+    exportBtn.disabled = true;
+    exportBtn.textContent = 'Exporting…';
+
+    try {
+      const res = await fetch(`${apiBase}/api/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clips,
+          source_file:             pickedFile.name,
+          source_duration_seconds: transcript.durationSeconds,
+          frame_rate:              25,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href     = url;
+      a.download = pickedFile.name.replace(/\.[^.]+$/, '') + '_supacut.fcpxml';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('FCPXML downloaded — import it into DaVinci Resolve', 'ok');
+    } catch (e) {
+      showToast(e.message || 'Export failed', 'err');
+    } finally {
+      exportBtn.disabled = false;
+      exportBtn.textContent = 'Export FCPXML for DaVinci';
+    }
+  });
+
+  // ── Reset ──────────────────────────────────────────────────────────────────
+  resetBtn.addEventListener('click', () => {
+    pickedFile   = null;
+    transcript   = null;
+    cutResult    = null;
+    selectedClips.clear();
+    fileNameEl.textContent = '';
+    dropZone.classList.remove('has-file');
+    document.getElementById('user-intent').value      = '';
+    document.getElementById('target-duration').value  = '';
+    hideResults();
+    hideProgress();
+    updateRunBtn();
+  });
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+  function fmtTime(s) {
+    const m   = String(Math.floor(s / 60)).padStart(2, '0');
+    const sec = (s % 60).toFixed(1).padStart(4, '0');
+    return `${m}:${sec}`;
+  }
+  function fmtSecs(s) {
+    const m = Math.floor(s / 60);
+    const sec = Math.round(s % 60);
+    return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
+  }
+  function escHtml(s) {
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  let toastTimer;
+  function showToast(msg, type = 'ok') {
+    toast.textContent = msg;
+    toast.className   = `show ${type}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.className = ''; }, 3500);
+  }
+</script>
+</body>
+</html>

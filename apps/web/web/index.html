@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="SupaCut">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="SupaCut">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <title>SupaCut</title>
+  <link rel="manifest" href="manifest.json">
+
+  <script>
+    // Suppress the Chrome PWA "Install app" button.
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); });
+  </script>
+
+  <!--
+    ffmpeg.wasm — self-hosted ESM files.
+    The Worker is created inside FFmpeg.load() using:
+      new Worker(new URL("./worker.js", import.meta.url))
+    By self-hosting, import.meta.url = our origin → worker is same-origin → no SecurityError.
+  -->
+  <script type="module">
+    import { FFmpeg } from './ffmpeg/index.js';
+    import { toBlobURL } from './ffmpeg-util/index.js';
+
+    // All SupaCut globals live under a single namespace to avoid polluting
+    // window. Dart @JS() bindings reference these via the flat aliases
+    // assigned at the bottom of this block.
+    const SC = window.SupaCut = {};
+
+    const ffmpeg = new FFmpeg();
+
+    SC._progressCallbacks = [];
+    ffmpeg.on('progress', (e) => {
+      for (const cb of SC._progressCallbacks) cb(e);
+    });
+
+    try {
+      // Core files still need blob URLs to satisfy COEP (they're loaded inside
+      // the Worker which inherits the isolation policy).
+      const coreURL = await toBlobURL('./ffmpeg/ffmpeg-core.js', 'text/javascript');
+      const wasmURL = await toBlobURL('./ffmpeg/ffmpeg-core.wasm', 'application/wasm');
+
+      await ffmpeg.load({ coreURL, wasmURL });
+      console.log('[ffmpeg] loaded successfully');
+      SC.ready = true;
+    } catch (e) {
+      console.error('[ffmpeg] load failed:', e);
+      SC.ready = false;
+      SC.error = String(e);
+    }
+
+    // Capture ffmpeg log lines so we can surface them on error.
+    SC._lastLog = [];
+    ffmpeg.on('log', ({ message }) => {
+      SC._lastLog.push(message);
+      if (SC._lastLog.length > 120) SC._lastLog.shift();
+      console.debug('[ffmpeg]', message);
+    });
+
+    // Reject the promise with the ffmpeg log if the exit code is non-zero.
+    SC.exec = async (args) => {
+      SC._lastLog = [];
+      const code = await ffmpeg.exec(args);
+      if (code !== 0) {
+        const log = SC._lastLog.join('\n');
+        throw new Error(`ffmpeg exited with code ${code}\n${log}`);
+      }
+      return code;
+    };
+
+    SC.writeFile  = (name, data) => ffmpeg.writeFile(name, data);
+    SC.readFile   = (name)       => ffmpeg.readFile(name);
+
+    SC._inputName = null;
+    SC.mountFile  = async (file) => {
+      const ext  = (file.name.match(/\.[^.]+$/) || ['.mp4'])[0].toLowerCase();
+      const name = 'supacut_input' + ext;
+      SC._inputName = name;
+      // Clean up any leftover files from a previous run.
+      try { await ffmpeg.deleteFile(name);       } catch (_) {}
+      try { await ffmpeg.deleteFile('output.wav'); } catch (_) {}
+      const buf = await file.arrayBuffer();
+      await ffmpeg.writeFile(name, new Uint8Array(buf));
+      return name;
+    };
+
+    SC.unmountFile = async () => {
+      if (SC._inputName) {
+        try { await ffmpeg.deleteFile(SC._inputName); } catch (_) {}
+        SC._inputName = null;
+      }
+      try { await ffmpeg.deleteFile('output.wav'); } catch (_) {}
+    };
+
+    // ── Native File helpers (memory-safe large video support) ──────────────
+    // Dart stores only a reference to the browser File object, never copying
+    // gigabytes into the Dart/wasm heap.
+    SC._pickedFile   = null;
+    SC.setPickedFile = (file) => { SC._pickedFile = file; };
+    SC.getPickedFile = ()     => SC._pickedFile;
+    SC.createObjectURL = (obj) => URL.createObjectURL(obj);
+    SC.revokeObjectURL = (url) => URL.revokeObjectURL(url);
+    SC.getFileName = (file) => file.name;
+    SC.getFileSize = (file) => file.size;
+
+    // Opens a native file picker and calls back with the chosen File.
+    SC.openFilePicker = (callback) => {
+      const input    = document.createElement('input');
+      input.type     = 'file';
+      input.accept   = 'video/*';
+      input.style.display = 'none';
+      document.body.appendChild(input);
+      input.onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) {
+          SC._pickedFile = file;
+          callback(file);
+        }
+        document.body.removeChild(input);
+      };
+      input.click();
+    };
+
+    // ── Render: cut + stitch selected clips into a new video ───────────────
+    // clipsJson: JSON string of [{src_in: number, src_out: number}, ...]
+    // Returns a Uint8Array of the output .mp4.
+    SC.renderVideo = async (jsFile, clipsJson) => {
+      const clips = JSON.parse(clipsJson);
+      if (!clips || clips.length === 0) throw new Error('No clips selected');
+
+      const ext        = (jsFile.name.match(/\.[^.]+$/) || ['.mp4'])[0].toLowerCase();
+      const inputName  = 'render_input' + ext;
+      const outputName = 'render_output.mp4';
+
+      // Clean up any stale files from a previous run.
+      for (const name of [inputName, 'render_concat.txt', outputName]) {
+        try { await ffmpeg.deleteFile(name); } catch (_) {}
+      }
+
+      // Load the full video into ffmpeg virtual FS.
+      const buf = await jsFile.arrayBuffer();
+      await ffmpeg.writeFile(inputName, new Uint8Array(buf));
+
+      // Build a concat demuxer manifest with per-segment inpoint/outpoint.
+      let txt = '';
+      for (const c of clips) {
+        txt += `file '${inputName}'\n`;
+        txt += `inpoint ${c.src_in}\n`;
+        txt += `outpoint ${c.src_out}\n`;
+      }
+      await ffmpeg.writeFile('render_concat.txt', new TextEncoder().encode(txt));
+
+      SC._lastLog = [];
+      try {
+        // Stream-copy (no re-encode) — fast even for long files.
+        const code = await ffmpeg.exec([
+          '-f', 'concat',
+          '-safe', '0',
+          '-i', 'render_concat.txt',
+          '-c', 'copy',
+          '-avoid_negative_ts', 'make_zero',
+          '-movflags', '+faststart',
+          '-y',
+          outputName,
+        ]);
+        if (code !== 0) {
+          throw new Error('ffmpeg render failed (code ' + code + ')\n' + SC._lastLog.join('\n'));
+        }
+        const data = await ffmpeg.readFile(outputName);
+        return data; // Uint8Array
+      } finally {
+        for (const name of [inputName, 'render_concat.txt', outputName]) {
+          try { await ffmpeg.deleteFile(name); } catch (_) {}
+        }
+      }
+    };
+
+    // ── Flat aliases for Dart @JS() bindings ───────────────────────────────
+    // Dart's @JS('name') looks up window.name directly, so we expose short
+    // aliases that delegate to the namespaced implementations above.
+    window.ffmpegReady              = SC.ready;
+    window.ffmpegError              = SC.error;
+    window.ffmpegExec               = SC.exec;
+    window.ffmpegWriteFile          = SC.writeFile;
+    window.ffmpegReadFile           = SC.readFile;
+    window.ffmpegMountFile          = SC.mountFile;
+    window.ffmpegUnmountFile        = SC.unmountFile;
+    window.ffmpegRenderVideo        = SC.renderVideo;
+    window._ffmpegProgressCallbacks = SC._progressCallbacks;
+    window._pickedFile              = SC._pickedFile;
+    window._setPickedFile           = SC.setPickedFile;
+    window._getPickedFile           = SC.getPickedFile;
+    window._createObjectURL         = SC.createObjectURL;
+    window._revokeObjectURL         = SC.revokeObjectURL;
+    window._getFileName             = SC.getFileName;
+    window._getFileSize             = SC.getFileSize;
+    window._openFilePicker          = SC.openFilePicker;
+
+    const s = document.createElement('script');
+    s.src = 'flutter_bootstrap.js';
+    s.setAttribute('data-flutter-web-renderer', 'html');
+    document.body.appendChild(s);
+  </script>
+</head>
+
+<body>
+</body>
+
+</html>

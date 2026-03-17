@@ -1,0 +1,15 @@
+{
+  "name": "supacut",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "npm run setup && concurrently --names \"API,UI,Browser\" --prefix-colors \"yellow,cyan,magenta\" \"npm run start:api\" \"npm run start:ui\" \"npm run open\"",
+    "start:api": "cd apps/api && npm run dev",
+    "start:ui":  "node scripts/serve-html.js 3001",
+    "open":      "node scripts/open-browser.js",
+    "setup":     "node scripts/setup.js"
+  },
+  "dependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
