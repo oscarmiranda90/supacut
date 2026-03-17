@@ -24,7 +24,7 @@ SupaCut extracts audio in the browser, transcribes it with OpenAI Whisper, and u
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/oscarcrescente/supacut.git
+git clone https://github.com/oscarmiranda90/supacut.git
 cd supacut
 ```
 
